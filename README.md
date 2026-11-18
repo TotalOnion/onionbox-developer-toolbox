@@ -128,6 +128,54 @@ https://github.com/schemaorg/schemaorg/blob/main/data/releases/30.0/schemaorg-cu
   [--follow-links]
     Follow things like image links to see if they are resolving correctly
 ```
+
+### Heading hierarchy audit
+
+Checks that the `<h1>`-`<h6>` headings in each page's `<main>` content form a correct hierarchy for SEO. Headings in the header, nav, footer and aside are not checked. With no target flags every published post of every public post type is checked, except noindex posts and posts in WPML hidden languages.
+
+| Issue | Severity |
+|---|---|
+| No `<h1>` in the main content | bad |
+| The only `<h1>` is outside the main content | bad |
+| A skipped level, e.g. `<h2>` followed by `<h4>` | bad |
+| An empty heading (no text or image alt) | bad |
+| Page gave a non-200 response | bad |
+| More than one `<h1>` | warning |
+| The first heading is not the `<h1>` | warning |
+| Hidden heading (`hidden`, `aria-hidden`, `display:none`); ignored in the outline | warning |
+| Duplicate heading text at the same level | warning |
+| `<h1>` over `--max-h1-length` characters | warning |
+| No `<main>` element, so the whole page was checked | warning |
+
+Like `ldjson`, only one of `--target-path`, `--target-post-types` and `--target-ids` is used, in that order.
+
+```
+  wp onionbox heading-hierarchy
+
+  [--target-post-types=<post-type>...]
+    Test all of a post type. Pass in a csv to do multiple
+
+  [--target-path=<path>]
+    Test a specific path or full URL
+
+  [--target-ids=<ids>...]
+    Test a specific post ID. Pass in a csv for multiple.
+
+  [--exclude-suppressed-markets]
+    Skip markets hidden with SEOPress Helper
+
+  [--max-h1-length=<characters>]
+    Defaults to 70
+
+  [--fail-on=<none|bad|warning>]
+    Exit with code 1 if an issue of this severity or worse is found. Defaults to none, so the audit does not block a pipeline unless asked to
+```
+
+Pipeline example. The JSON is sent to `reporting_url` like the other audits:
+```
+wp onionbox heading-hierarchy --format=json --fail-on=bad
+```
+
 ### Sitemap audit
 
 Checks that `sitemaps.xml` and every sub-sitemap are valid, and that every URL in them gives a 200.
