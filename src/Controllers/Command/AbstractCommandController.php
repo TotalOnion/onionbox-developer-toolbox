@@ -211,6 +211,12 @@ abstract class AbstractCommandController extends AbstractController
             'body' => json_encode( $this->json_output )
         ];
 
-        $this->http_service->post( $this->local_config['reporting_url'], $args );
+        $response = $this->http_service->post( $this->local_config['reporting_url'], $args );
+
+        // Save the response to the json_output as it is useful for debugging remote reporting issues
+        $this->json_output['remote_reporting'] = [
+            'http_code' => (int) wp_remote_retrieve_response_code( $response ),
+            'body' => wp_remote_retrieve_body( $response )
+        ];
     }
 }
