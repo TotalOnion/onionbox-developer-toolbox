@@ -24,8 +24,13 @@ class HttpService {
         ) {
             $this->base_url = sprintf( 'https://%s.%s', $_ENV['LANDO_APP_NAME'], $_ENV['LANDO_DOMAIN'] );
         } else {
-            $this->base_url = get_option( 'siteurl' );
+            $this->base_url = $this->enforce_https( get_option( 'siteurl' ) );
         }
+    }
+
+    public function enforce_https( string $url ): string
+    {
+        return str_replace('http://', 'https://', $url);
     }
 
     public function get_post_permalink( WP_Post $post ):string {
@@ -37,7 +42,7 @@ class HttpService {
             $permalink = preg_replace( '/https?:\/\/([^\/]+)/', $this->get_base_url(), $permalink );
         }
         
-        return $permalink;
+        return $this->enforce_https( $permalink );
     }
 
     /**
@@ -65,7 +70,7 @@ class HttpService {
         $permalink = get_permalink( $post );
         do_action( 'wpml_switch_language', $original_language );
 
-        return $permalink;
+        return $this->enforce_https( $permalink );
     }
 
     public function get_base_url(): string {
@@ -139,12 +144,12 @@ class HttpService {
         }
         $path_parts['path'] = preg_replace_callback('/[^\x20-\x7f]/', fn($match) => urlencode($match[0]), $path_parts['path']);
 
-        return sprintf(
+        return $this->enforce_https( sprintf(
             '%s://%s%s',
             $path_parts['scheme'],
             $path_parts['host'],
             $path_parts['path'],
-        );
+        ) );
     }
 
     /**
@@ -165,12 +170,12 @@ class HttpService {
         }
         $path_parts['path'] = preg_replace_callback('/%([A-Fa-f0-9]{2})/', fn($match) => urldecode($match[0]), $path_parts['path']);
 
-        return sprintf(
+        return $this->enforce_https( sprintf(
             '%s://%s%s',
             $path_parts['scheme'],
             $path_parts['host'],
             $path_parts['path'],
-        );
+        ) );
     }
 
     /**
@@ -184,7 +189,7 @@ class HttpService {
         if ( ! ( $options['user-agent'] ?? false ) ) {
             $options['user-agent'] = $this->user_agent;
         }
-        return $this->request->get( $url, $options );
+        return $this->request->get( $this->enforce_https( $url ), $options );
     }
 
     /**
@@ -199,6 +204,6 @@ class HttpService {
         if ( ! ( $args['user-agent'] ?? false ) ) {
             $options['user-agent'] = $this->user_agent;
         }
-        return $this->request->post( $url, $args );
+        return $this->request->post( $this->enforce_https( $url ), $args );
     }
 }
