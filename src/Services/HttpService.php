@@ -50,15 +50,13 @@ class HttpService {
     } 
 
     public function get_post_permalink( WP_Post $post ):string {
-        $permalink = $this->get_language_aware_permalink( $post );
-        if ( 
-            ($_ENV['LANDO_APP_NAME'] ?? false)
-            && ($_ENV['LANDO_DOMAIN'] ?? false)
-        ) {
-            $permalink = preg_replace( '/https?:\/\/([^\/]+)/', $this->get_base_url(), $permalink );
-        }
-        
-        return $this->enforce_https( $permalink );
+        return $this->enforce_https(
+            preg_replace(
+                '/https?:\/\/([^\/]+)/',
+                $this->get_base_url(),
+                $this->get_language_aware_permalink( $post )
+            )
+        );
     }
 
     /**
@@ -86,7 +84,7 @@ class HttpService {
         $permalink = get_permalink( $post );
         do_action( 'wpml_switch_language', $original_language );
 
-        return $this->enforce_https( $permalink );
+        return $permalink;
     }
 
     public function url_is_suppressed( string $url ):bool {
