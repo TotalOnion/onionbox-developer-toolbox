@@ -15,7 +15,7 @@ abstract class AbstractCommandController extends AbstractController
     protected const OUTPUT_FORMAT_JSON    = 'json';
     protected const OUTPUT_FORMAT_STDOUT  = 'stdout';
     protected const OUTPUT_FORMAT_DEFAULT = self::OUTPUT_FORMAT_STDOUT;
-    protected const VALID_OUTPUT_FORMATS  = [ self::OUTPUT_FORMAT_STDOUT, self::OUTPUT_FORMAT_JSON ];
+    protected const VALID_OUTPUT_FORMATS  = [self::OUTPUT_FORMAT_STDOUT, self::OUTPUT_FORMAT_JSON];
 
     protected const OUTPUT_AS_LOG         = 'log';
     protected const OUTPUT_AS_WARNING     = 'warning';
@@ -23,13 +23,14 @@ abstract class AbstractCommandController extends AbstractController
     protected const IS_FATAL              = true;
 
     protected ?HttpService $http_service;
-    protected bool $has_run = false;
-    protected array $local_config = [];
-    protected array $flags = [
+
+    protected bool $has_run            = false;
+    protected string $environment_name = 'unknown';
+    protected array $local_config      = [];
+    protected array $flags             = [
         'format'  => self::OUTPUT_FORMAT_DEFAULT,
         'verbose' => false,
     ];
-
     protected array $json_output = [
         'command' => [],
         'log' => [],
@@ -46,91 +47,114 @@ abstract class AbstractCommandController extends AbstractController
      * @param      string    $pluginName       The name of this plugin.
      * @param      string    $version    The version of this plugin.
      */
-    public function __construct($pluginName, $version) {
-        if ( ! $this::COMMAND_NAME ) {
-            throw new CliException( 'Missing COMMAND_NAME class constant' );
+    public function __construct($pluginName, $version)
+    {
+        if (! $this::COMMAND_NAME) {
+            throw new CliException('Missing COMMAND_NAME class constant');
         }
         $this->http_service = new HttpService;
-        parent::__construct( $pluginName, $version );
+        parent::__construct($pluginName, $version);
+
+        $this->environment_name = $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? 'unknown';
 
         $this->json_output['command'] = [
             'name'    => $this::COMMAND_NAME,
-            'env'     => $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? 'Unknown',
+            'env'     => $this->environment_name,
             'version' => $version,
             'run_at'  => time(),
         ];
     }
 
-    public function __invoke( array $args, array $flags ):void {
+    public function __invoke(array $args, array $flags): void
+    {
         $this->load_local_config();
 
-        if ( ! ( $flags['ignore-local-config'] ?? false ) ) {
+        if (! ($flags['ignore-local-config'] ?? false)) {
             $this->import_local_config_settings();
         }
-        $this->flags = wp_parse_args( $flags, $this->flags );
+        $this->flags = wp_parse_args($flags, $this->flags);
 
         // If you want very verbose, you gotta have verbose too.
-        if ( $this->flags['vverbose'] ) {
+        if ($this->flags['vverbose']) {
             $this->flags['verbose'] = true;
         }
 
         $this->has_run = true;
     }
 
-    public function __destruct() {
-        if ( ! $this->has_run ) {
+    public function __destruct()
+    {
+        if (! $this->has_run) {
             return;
         }
-        
+
         $this->json_output['command']['finished_at'] = time();
         $this->json_output['command']['flags']       = $this->flags;
 
         $this->send_report();
 
-        if ( $this->flags['format'] === self::OUTPUT_FORMAT_JSON ) {
-            echo json_encode( $this->json_output ).PHP_EOL;
+        if ($this->flags['format'] === self::OUTPUT_FORMAT_JSON) {
+            echo json_encode($this->json_output) . PHP_EOL;
         }
     }
 
-    public function register():void {
-        WP_CLI::add_command( 'onionbox ' . $this::COMMAND_NAME,  $this );
+    public function register(): void
+    {
+        WP_CLI::add_command('onionbox ' . $this::COMMAND_NAME,  $this);
     }
 
-    protected function import_local_config_settings():void {
-        if ( array_key_exists( 'flags', $this->local_config['tools'][ $this::COMMAND_NAME ] ) ) {
-            $this->flags = array_merge($this->flags, $this->local_config['tools'][ $this::COMMAND_NAME ]['flags']);
-            $this->output( self::OUTPUT_AS_LOG, sprintf( 'Found local config %s and imported settings.', $this::LOCAL_CONFIG_FILENAME ) );
+    protected function import_local_config_settings(): void
+    {
+        if (array_key_exists('flags', $this->local_config['tools'][$this::COMMAND_NAME])) {
+            $this->flags = array_merge($this->flags, $this->local_config['tools'][$this::COMMAND_NAME]['flags']);
+            $this->output(self::OUTPUT_AS_LOG, sprintf('Found local config %s and imported settings.', $this::LOCAL_CONFIG_FILENAME));
         }
     }
 
     /**
      * Look for config file ($this::LOCAL_CONFIG_FILENAME) in the folder hierarchy and load it if it exists
      */
-    private function load_local_config():void {
+    private function load_local_config(): void
+    {
         $path_to_config = $this->find_config_path();
-        if ( ! $path_to_config ) {
-            return;
-        }
-        
-        $local_config = json_decode( file_get_contents( $path_to_config ), true );
-        if ( ! $local_config || json_last_error() !== JSON_ERROR_NONE ) {
+        if (! $path_to_config) {
             return;
         }
 
-        if ( ! array_key_exists( $this::COMMAND_NAME, $local_config['tools'] ?? [] ) ) {
+        $local_config = json_decode(file_get_contents($path_to_config), true);
+        if (! $local_config || json_last_error() !== JSON_ERROR_NONE) {
+            return;
+        }
+
+        if (! array_key_exists($this::COMMAND_NAME, $local_config['tools'] ?? [])) {
             return;
         }
 
         $this->local_config = $local_config;
+        $this->set_local_environment_overrides();
 
         // Add the project info from the local config. If available.
-        if ( $this->local_config['project'] ?? false ) {
+        if ($this->local_config['project'] ?? false) {
             $this->json_output['project'] = $this->local_config['project'];
         }
     }
 
-    private function find_config_path(): ?string {
-        $directory = realpath( __DIR__ );
+    private function set_local_environment_overrides(): void
+    {
+        if ($this->local_config['environments'][$this->environment_name]['base_url'] ?? false) {
+            $this->http_service->set_base_url($this->local_config['environments'][$this->environment_name]['base_url']);
+        }
+
+        if ( is_array( $this->local_config['environments'][$this->environment_name]['headers'] ?? false ) ) {
+            $this->http_service->set_default_headers(
+                $this->local_config['environments'][$this->environment_name]['headers']
+            );
+        }
+    }
+
+    private function find_config_path(): ?string
+    {
+        $directory = realpath(__DIR__);
 
         while (true) {
             $candidate = $directory . DIRECTORY_SEPARATOR . $this::LOCAL_CONFIG_FILENAME;
@@ -150,8 +174,9 @@ abstract class AbstractCommandController extends AbstractController
         }
     }
 
-    protected function validate_flags():bool {
-        if ( ! in_array( $this->flags['format'], $this::VALID_OUTPUT_FORMATS ) ) {
+    protected function validate_flags(): bool
+    {
+        if (! in_array($this->flags['format'], $this::VALID_OUTPUT_FORMATS)) {
             return false;
         }
 
@@ -162,61 +187,63 @@ abstract class AbstractCommandController extends AbstractController
         string $log_as,
         string $message,
         bool $is_fatal = false
-    ):void {
-        switch ( $this->flags['format'] ?? self::OUTPUT_FORMAT_DEFAULT ) {
+    ): void {
+        switch ($this->flags['format'] ?? self::OUTPUT_FORMAT_DEFAULT) {
             case self::OUTPUT_FORMAT_STDOUT: {
-                switch ( $log_as ) {
-                    case self::OUTPUT_AS_LOG: {
-                        WP_CLI::log( $message );
-                        break;
+                    switch ($log_as) {
+                        case self::OUTPUT_AS_LOG: {
+                                WP_CLI::log($message);
+                                break;
+                            }
+                        case self::OUTPUT_AS_WARNING: {
+                                WP_CLI::warning($message);
+                                break;
+                            }
+                        case self::OUTPUT_AS_ERROR: {
+                                WP_CLI::error($message, $is_fatal);
+                                break;
+                            }
                     }
-                    case self::OUTPUT_AS_WARNING: {
-                        WP_CLI::warning( $message );
-                        break;
-                    }
-                    case self::OUTPUT_AS_ERROR: {
-                        WP_CLI::error( $message, $is_fatal );
-                        break;
-                    }
+                    break;
                 }
-                break;
-            }
             case self::OUTPUT_FORMAT_JSON: {
-                $this->json_output['log'][] = sprintf( '%s: %s', ucwords( $log_as ), $message );
-                if ( $is_fatal ) {
-                    die;
+                    $this->json_output['log'][] = sprintf('%s: %s', ucwords($log_as), $message);
+                    if ($is_fatal) {
+                        die;
+                    }
+                    break;
                 }
-                break;
-            }
         }
     }
 
-    protected function stdout( string $message ): void {
-        WP_CLI::log( $message );
+    protected function stdout(string $message): void
+    {
+        WP_CLI::log($message);
     }
 
     /**
      * Send the output to a remote URL
      */
-    private function send_report():void {
+    private function send_report(): void
+    {
         if (
-            ( ! $this->local_config['reporting_url'] ?? false )
-            || in_array( $this->json_output['command']['env'], [ 'lando', 'local' ] )
-         ) {
+            (! $this->local_config['reporting_url'] ?? false)
+            || in_array($this->json_output['command']['env'], ['lando', 'local'])
+        ) {
             return;
         }
 
         $args = [
-            'headers' => [ 'Content-Type: application/json' ],
-            'body' => json_encode( $this->json_output )
+            'headers' => ['Content-Type: application/json'],
+            'body' => json_encode($this->json_output)
         ];
 
-        $response = $this->http_service->post( $this->local_config['reporting_url'], $args );
+        $response = $this->http_service->post($this->local_config['reporting_url'], $args);
 
         // Save the response to the json_output as it is useful for debugging remote reporting issues
         $this->json_output['remote_reporting'] = [
-            'http_code' => (int) wp_remote_retrieve_response_code( $response ),
-            'body' => wp_remote_retrieve_body( $response )
+            'http_code' => (int) wp_remote_retrieve_response_code($response),
+            'body' => wp_remote_retrieve_body($response)
         ];
     }
 }
