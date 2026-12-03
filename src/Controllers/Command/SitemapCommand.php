@@ -20,6 +20,7 @@ class SitemapCommand extends AbstractCommandController
     private const LOG_AS_WARNING  = 'warning';
     private const LOG_AS_BAD      = 'bad';
     private const LOG_AS_INFO     = 'info';
+    private const LOG_AS_NOTICE   = 'notice';
 
     private const SITEMAP_NAMESPACE   = 'http://www.sitemaps.org/schemas/sitemap/0.9';
     private const MAX_SITEMAP_ENTRIES = 50000;
@@ -34,13 +35,15 @@ class SitemapCommand extends AbstractCommandController
     ];
 
     protected array $flags = [
-        'format'              => AbstractCommandController::OUTPUT_FORMAT_DEFAULT,
-        'sitemap'             => 'sitemaps.xml',
-        'expected-post-types' => [],
-        'check-links'         => false,
-        'staggered'           => false,
-        'verbose'             => false,
-        'vverbose'            => false,
+        'format'                => AbstractCommandController::OUTPUT_FORMAT_DEFAULT,
+        'sitemap'               => 'sitemaps.xml',
+        'expected-post-types'   => [],
+        'check-links'           => false,
+        'check-hreflangs'       => false,
+        'progress'              => false,
+        'staggered'             => false,
+        'verbose'               => false,
+        'vverbose'              => false,
     ];
 
     // Counts per kind of problem, for the summary and the pipeline
@@ -66,21 +69,26 @@ class SitemapCommand extends AbstractCommandController
         'link_broken'               => 0,
     ];
 
-    private array $hidden_markets = [];   // market codes that must not be in the sitemap
-    private array $own_hosts = [];        // hosts that count as "this site"
-    private array $sitemaps_seen = [];    // sitemap URL => true
-    private array $urls_in_sitemaps = []; // normalised page URL => sitemap it was found in
-    private array $link_results = [];     // link URL => result of check_link()
+    private array $hidden_markets      = []; // market codes that must not be in the sitemap
+    private array $active_markets      = []; // market codes that should be in the sitemap
+    private array $own_hosts           = []; // hosts that count as "this site"
+    private array $sitemaps_seen       = []; // sitemap URL => true
+    private array $urls_in_sitemaps    = []; // normalised page URL => sitemap it was found in
+    private array $link_results        = []; // link URL => result of check_link()
+    private array $known_url_responses = []; // Saves http response codes so we don't have to poll the same page twice
 
-    private ?DatabaseService $database_service;
     private ?RedirectionService $redirection_service;
+
+    private ?DOMDocument $current_doc;
+    private ?DOMXPath $xpath;
+    private string $current_base_url = '';
 
     /**
      * @inheritDoc
      */
     public function __construct( $pluginName, $version ) {
-        $this->database_service = new DatabaseService;
         $this->redirection_service = new RedirectionService;
+        $this->current_doc = new DOMDocument();
         parent::__construct( $pluginName, $version );
     }
 
@@ -103,7 +111,13 @@ class SitemapCommand extends AbstractCommandController
      *
      * [--check-links]
      * : Also load every page and check that its href, src and srcset links on this site's domain give a 200. Slow.
+     * 
+     * [--check-hreflangs]
+     * : look for, and verify hrefslang URLs
      *
+     * [--progress]
+     * : Output a % progress
+     * 
      * [--staggered]
      * : This site uses staggered delivery: fail if no seopress-helper plugin is active.
      *
@@ -192,6 +206,7 @@ class SitemapCommand extends AbstractCommandController
         }
 
         $this->hidden_markets = array_values( array_unique( array_map( 'strtolower', array_merge( $hidden, $suppressed ) ) ) );
+        $this->active_markets = array_filter( $wpml_settings['active_languages'], fn($lang) => ! in_array( $lang, $this->hidden_markets ) );
 
         if ( $this->flags['staggered'] ) {
             if ( ! $active_helpers ) {
@@ -235,6 +250,9 @@ class SitemapCommand extends AbstractCommandController
         $this->log( $url, self::LOG_AS_INFO, '', sprintf( 'Valid %s with %d entries.', $sitemap['type'], count( $sitemap['entries'] ) ) );
 
         foreach ( $sitemap['entries'] as $entry ) {
+            if ( $this->flags['progress'] ) {
+                echo '.';
+            }
             $local_url = $this->to_local_url( $entry->loc );
             if ( ! $local_url ) {
                 $this->log( $entry->loc, self::LOG_AS_BAD, 'foreign_domain', sprintf( 'Listed in %s but is not on this site\'s domain, so it was not checked.', $url ) );
@@ -401,6 +419,7 @@ class SitemapCommand extends AbstractCommandController
      */
     private function test_url( string $url, string $sitemap_url ): void {
         $this->summary['urls_checked']++;
+
         $response = $this->request( $url );
 
         if ( is_wp_error( $response ) ) {
@@ -409,13 +428,22 @@ class SitemapCommand extends AbstractCommandController
         }
 
         $code = (int) wp_remote_retrieve_response_code( $response );
+        $this->known_url_responses[$url] = $code;
 
         if ( $code === 200 ) {
             $this->summary['urls_ok']++;
             $this->log( $url, self::LOG_AS_GOOD );
 
+            if ( $this->flags['check-links'] || $this->flags['check-hreflangs'] ) {
+                $this->load_dom( $url, wp_remote_retrieve_body( $response ) );
+            }
+
             if ( $this->flags['check-links'] ) {
-                $this->check_links_on_page( $url, wp_remote_retrieve_body( $response ) );
+                $this->check_links_on_page( $url );
+            }
+
+            if ( $this->flags['check-hreflangs'] ) {
+                $this->check_hreflangs( $url );
             }
             return;
         }
@@ -446,6 +474,28 @@ class SitemapCommand extends AbstractCommandController
         }
 
         $this->log( $url, self::LOG_AS_WARNING, 'client_error', sprintf( 'Gave a %d response, expected 200.', $code ) );
+    }
+
+    private function check_hreflangs( string $url ): void {
+        $hreflangs = [];
+        foreach ( $this->xpath->query( '//link[@rel="alternate" and @hreflang and @href]' ) as $element ) {
+            /** @var DOMElement $element */
+            $hreflangs[ $element->getAttribute( 'hreflang' ) ] = $element->getAttribute( 'href' );
+        }
+
+        if ( empty( $hreflangs ) ) {
+            $this->log( $url, self::LOG_AS_BAD, 'hreflangs', 'No hreflang links detected' );
+            return;
+        }
+
+        if ( ! array_key_exists( 'x-default', $hreflangs ) ) {
+            $this->log( $url, self::LOG_AS_WARNING, 'hreflangs', 'No x-default hreflang link detected' );
+        }
+
+        $missing_translations = array_filter( $this->active_markets, fn($market) => ! in_array( $market, array_keys( $hreflangs ) ) );
+        if ( ! empty( $missing_translations ) ){
+            $this->log( $url, self::LOG_AS_NOTICE, 'hreflangs', sprintf( 'The page is missing translations for %s', implode( ', ', $missing_translations ) ) );
+        }
     }
 
     /**
@@ -489,8 +539,8 @@ class SitemapCommand extends AbstractCommandController
     /**
      * Check every href, src and srcset link on a page that points at this site
      */
-    private function check_links_on_page( string $page_url, string $html ): void {
-        $links = $this->extract_links( $page_url, $html );
+    private function check_links_on_page( string $page_url ): void {
+        $links = $this->extract_links( $page_url );
         $this->log( $page_url, self::LOG_AS_INFO, '', sprintf( 'Checking %d links on this site\'s domain.', count( $links ) ) );
 
         foreach ( $links as $link ) {
@@ -504,34 +554,37 @@ class SitemapCommand extends AbstractCommandController
         }
     }
 
+    private function load_dom( string $page_url, string $html ): void {
+        if ( ! trim( $html ) ) {
+            return;
+        }
+
+        $previous_libxml_setting = libxml_use_internal_errors( true );
+        $this->current_doc = new DOMDocument();
+        $this->current_doc->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING );
+        libxml_clear_errors();
+        libxml_use_internal_errors( $previous_libxml_setting );
+
+        $this->xpath = new DOMXPath( $this->current_doc );
+
+        $this->current_base_url = $page_url;
+        $base = $this->xpath->query( '//base[@href]' )->item( 0 );
+        if ( $base instanceof DOMElement ) {
+            $this->current_base_url = $this->resolve_url( $page_url, $base->getAttribute( 'href' ) ) ?: $page_url;
+        }
+    }
+
     /**
      * Collect the unique URLs on this site's domain from href, src and srcset attributes
      *
      * @return string[] Full local URLs, without fragments
      */
-    private function extract_links( string $page_url, string $html ): array {
-        if ( ! trim( $html ) ) {
-            return [];
-        }
-
-        $previous_libxml_setting = libxml_use_internal_errors( true );
-        $doc = new DOMDocument();
-        $doc->loadHTML( '<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING );
-        libxml_clear_errors();
-        libxml_use_internal_errors( $previous_libxml_setting );
-
-        $xpath = new DOMXPath( $doc );
-
-        $base_url = $page_url;
-        $base = $xpath->query( '//base[@href]' )->item( 0 );
-        if ( $base instanceof DOMElement ) {
-            $base_url = $this->resolve_url( $page_url, $base->getAttribute( 'href' ) ) ?: $page_url;
-        }
+    private function extract_links( string $page_url ): array {
 
         $raw_links = [];
 
         // Links. Skip resource hints, which point at hosts rather than pages
-        foreach ( $xpath->query( '//a[@href] | //area[@href] | //link[@href]' ) as $element ) {
+        foreach ( $this->xpath->query( '//a[@href] | //area[@href] | //link[@href]' ) as $element ) {
             /** @var DOMElement $element */
             $rel = strtolower( $element->getAttribute( 'rel' ) );
             if ( $element->nodeName === 'link' && preg_match( '/\b(preconnect|dns-prefetch)\b/', $rel ) ) {
@@ -541,7 +594,7 @@ class SitemapCommand extends AbstractCommandController
         }
 
         // Images, scripts, iframes, video etc. data-src is the lazy-loaded src.
-        foreach ( $xpath->query( '//*[@src] | //*[@data-src]' ) as $element ) {
+        foreach ( $this->xpath->query( '//*[@src] | //*[@data-src]' ) as $element ) {
             /** @var DOMElement $element */
             foreach ( [ 'src', 'data-src' ] as $attribute ) {
                 if ( $element->hasAttribute( $attribute ) ) {
@@ -550,7 +603,7 @@ class SitemapCommand extends AbstractCommandController
             }
         }
 
-        foreach ( $xpath->query( '//*[@srcset] | //*[@data-srcset]' ) as $element ) {
+        foreach ( $this->xpath->query( '//*[@srcset] | //*[@data-srcset]' ) as $element ) {
             /** @var DOMElement $element */
             foreach ( [ 'srcset', 'data-srcset' ] as $attribute ) {
                 if ( $element->hasAttribute( $attribute ) ) {
@@ -559,6 +612,10 @@ class SitemapCommand extends AbstractCommandController
             }
         }
 
+        return $this->process_raw_links( $raw_links );
+    }
+
+    private function process_raw_links( array $raw_links ): array {
         $links = [];
         foreach ( $raw_links as $raw_link ) {
             $raw_link = trim( $raw_link );
@@ -570,7 +627,7 @@ class SitemapCommand extends AbstractCommandController
                 continue;
             }
 
-            $absolute = $this->resolve_url( $base_url, $raw_link );
+            $absolute = $this->resolve_url( $this->current_base_url, $raw_link );
             if ( ! $absolute ) {
                 continue;
             }
@@ -652,6 +709,10 @@ class SitemapCommand extends AbstractCommandController
         $this->log( home_url(), self::LOG_AS_INFO, '', sprintf( 'Checking %d published %s posts are in the sitemap.', count( $posts ), implode( ', ', $post_types ) ) );
 
         foreach ( $posts as $post ) {
+            if ( $this->flags['progress'] ) {
+                echo '.';
+            }
+
             // DatabaseService only drops suppressed markets; drop WPML hidden languages too
             $language = apply_filters(
                 'wpml_element_language_code',
@@ -991,6 +1052,14 @@ class SitemapCommand extends AbstractCommandController
                 $this->output(
                     self::OUTPUT_AS_WARNING,
                     sprintf( '%s: warning: %s', $url, $reason )
+                );
+                break;
+            
+            case self::LOG_AS_NOTICE:
+                $this->json_output['stats']['notice']++;
+                $this->output(
+                    self::OUTPUT_AS_NOTICE,
+                    sprintf( '%s: notice: %s', $url, $reason )
                 );
                 break;
 

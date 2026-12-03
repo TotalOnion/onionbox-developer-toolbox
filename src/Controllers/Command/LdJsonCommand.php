@@ -7,7 +7,6 @@ use ML\JsonLD\JsonLD;
 use OnionWordpressDeveloperToolbox\Exceptions\WpDatabaseException;
 use OnionWordpressDeveloperToolbox\Exceptions\LdJsonException;
 use OnionWordpressDeveloperToolbox\Exceptions\WpHttpException;
-use OnionWordpressDeveloperToolbox\Services\DatabaseService;
 use OnionWordpressDeveloperToolbox\Validators\LdJson\LdJsonValidatorFactory;
 use WP_Http;
 use WP_Post;
@@ -34,14 +33,12 @@ class LdJsonCommand extends AbstractCommandController
         'vverbose'                   => false,
     ];
 
-    private ?DatabaseService $database_service;
     private ?LdJsonValidatorFactory $ld_json_validator_factory;
 
     /**
      * @inheritDoc
      */
     public function __construct( $pluginName, $version ) {
-        $this->database_service = new DatabaseService;
         $this->ld_json_validator_factory = new LdJsonValidatorFactory;
         parent::__construct( $pluginName, $version );
     }

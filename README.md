@@ -35,10 +35,24 @@ Example format:
 ```
 {
     "local_config_version": 1,
-    "reporting_url": "https://onionbox-reporting.lndo.site/api/log",
     "project": {
-        "name": "theglenlivet-v2",
-        "id": "7af423af-bdd0-436c-8ef2-6377ebd66d4d"
+        "name": "royal-salute",
+        "id": "917dda71-8bd8-43a1-bdf6-2ae47bfbc3e5"
+    },
+    "reporting_url": "https://onionbox.totalonion.com/api/log",
+    "environments": {
+        "lando": {
+            "base_url": "https://royal-salute.lndo.site",
+            "headers": {
+                "Authorization": "Basic cGVybm9kcmljYXJkOnN0YWdpbmc="
+            }
+        },
+        "test": {
+            "base_url": "https://test-royal-salute.pantheonsite.io",
+            "headers": {
+                "Authorization": "Basic cGVybm9kcmljYXJkOnN0YWdpbmc="
+            }
+        }
     },
     "tools": {
         "sitemap": {
@@ -46,7 +60,10 @@ Example format:
                 "verbose": true,
                 "quiet": true,
                 "format": "json",
-                "expected-post-types": "product,page,cocktail,article"
+                "expected-post-types": "page,article,drink,product",
+                "progress": true,
+                "check-links": false,
+                "check-hreflangs": true
             }
         },
         "ldjson": {
@@ -54,8 +71,9 @@ Example format:
                 "verbose": true,
                 "quiet": true,
                 "format": "json",
-                "target-post-types": "product,cocktail",
-                "follow-links": true
+                "target-post-types": "drink,product",
+                "follow-links": true,
+                "progress": true
             }
         }
     }

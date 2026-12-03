@@ -7,7 +7,6 @@ use WP_Post;
 use OnionWordpressDeveloperToolbox\Exceptions\CliException;
 use OnionWordpressDeveloperToolbox\Exceptions\WpDatabaseException;
 use OnionWordpressDeveloperToolbox\Models\PageFindingModel;
-use OnionWordpressDeveloperToolbox\Services\DatabaseService;
 use OnionWordpressDeveloperToolbox\Services\PageFetchService;
 use OnionWordpressDeveloperToolbox\Services\RedirectionService;
 use OnionWordpressDeveloperToolbox\Services\UrlService;
@@ -50,7 +49,6 @@ class PageAuditCommand extends AbstractCommandController
     private array $validators = [];
     private bool $needs_markets = false;
 
-    private ?DatabaseService $database_service;
     private ?PageFetchService $fetch_service = null;
     private ?WpmlService $wpml_service = null;
 
@@ -58,7 +56,6 @@ class PageAuditCommand extends AbstractCommandController
      * @inheritDoc
      */
     public function __construct( $pluginName, $version ) {
-        $this->database_service = new DatabaseService;
         parent::__construct( $pluginName, $version );
         $this->json_output['issues'] = [];
     }
