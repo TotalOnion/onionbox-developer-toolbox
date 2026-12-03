@@ -20,6 +20,7 @@ class SitemapCommand extends AbstractCommandController
     private const LOG_AS_WARNING  = 'warning';
     private const LOG_AS_BAD      = 'bad';
     private const LOG_AS_INFO     = 'info';
+    private const LOG_AS_NOTICE   = 'notice';
 
     private const SITEMAP_NAMESPACE   = 'http://www.sitemaps.org/schemas/sitemap/0.9';
     private const MAX_SITEMAP_ENTRIES = 50000;
@@ -76,7 +77,6 @@ class SitemapCommand extends AbstractCommandController
     private array $link_results        = []; // link URL => result of check_link()
     private array $known_url_responses = []; // Saves http response codes so we don't have to poll the same page twice
 
-    private ?DatabaseService $database_service;
     private ?RedirectionService $redirection_service;
 
     private ?DOMDocument $current_doc;
@@ -87,7 +87,6 @@ class SitemapCommand extends AbstractCommandController
      * @inheritDoc
      */
     public function __construct( $pluginName, $version ) {
-        $this->database_service = new DatabaseService;
         $this->redirection_service = new RedirectionService;
         $this->current_doc = new DOMDocument();
         parent::__construct( $pluginName, $version );
@@ -495,7 +494,7 @@ class SitemapCommand extends AbstractCommandController
 
         $missing_translations = array_filter( $this->active_markets, fn($market) => ! in_array( $market, array_keys( $hreflangs ) ) );
         if ( ! empty( $missing_translations ) ){
-            $this->log( $url, self::LOG_AS_WARNING, 'hreflangs', sprintf( 'The page is missing translations for %s', implode( ', ', $missing_translations ) ) );
+            $this->log( $url, self::LOG_AS_NOTICE, 'hreflangs', sprintf( 'The page is missing translations for %s', implode( ', ', $missing_translations ) ) );
         }
     }
 
@@ -1053,6 +1052,14 @@ class SitemapCommand extends AbstractCommandController
                 $this->output(
                     self::OUTPUT_AS_WARNING,
                     sprintf( '%s: warning: %s', $url, $reason )
+                );
+                break;
+            
+            case self::LOG_AS_NOTICE:
+                $this->json_output['stats']['notice']++;
+                $this->output(
+                    self::OUTPUT_AS_NOTICE,
+                    sprintf( '%s: notice: %s', $url, $reason )
                 );
                 break;
 

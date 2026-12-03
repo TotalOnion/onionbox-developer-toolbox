@@ -88,11 +88,10 @@ class DatabaseService {
     private function get_post_ids_of_all_suppressed_language_pages( array $post_types ):array {
         global $wpdb;
 
-        $suppressed_languages = get_option('onion_seopress_helper_suppressed_markets') ?: get_option('pr_seopress_helper_suppressed_markets');
+        $suppressed_languages = $this->get_supressed_language_codes();
         if ( ! $suppressed_languages ) {
             return [];
         }
-        $suppressed_languages = array_keys( $suppressed_languages );
 
         $element_placeholders = implode(', ', array_fill(0, count($post_types), '%s') );
         $language_code_placeholders = implode(', ', array_fill(0, count($suppressed_languages), '%s') );
@@ -112,6 +111,17 @@ class DatabaseService {
         );
     }
 
+    private function get_supressed_language_codes(): array {
+        $suppressed_languages = get_option('onion_seopress_helper_suppressed_markets') ?: get_option('pr_seopress_helper_suppressed_markets');
+        if (
+            ! $suppressed_languages
+            || ! is_array( $suppressed_languages )
+        ) {
+            return [];
+        }
+        return array_keys( $suppressed_languages );
+    }
+
     /**
      * Takes an array of post ids, and returns all matching WP_Posts
      * 
@@ -128,5 +138,36 @@ class DatabaseService {
         }
 
         return $posts;
+    }
+
+    /**
+     * Return an array of market / language info (if available)
+     */
+    public function fetch_i18n_info(): array {
+        global $sitepress;
+
+        if ( ! ( $sitepress instanceof \SitePress ) ) {
+            return [];
+        }
+
+        $settings = get_option( 'icl_sitepress_settings', [] );
+        $hidden_codes = $settings['hidden_languages'] ?? [];
+        $language_details = $sitepress->get_languages( false, true );
+        $languages = [];
+
+        foreach ( $settings['active_languages'] ?? [] as $code ) {
+            $languages[ $code ] = [
+                'name'   => $language_details[ $code ]['english_name'] ?? $code,
+                'hidden' => in_array( $code, $hidden_codes, true ),
+                'code'   => $code,
+            ];
+        }
+
+        $suppressed_market_codes = $this->get_supressed_language_codes();
+        foreach( $languages as &$language ) {
+            $language['suppressed'] = in_array( $language['code'], $suppressed_market_codes );
+        }
+
+        return $languages;
     }
 }

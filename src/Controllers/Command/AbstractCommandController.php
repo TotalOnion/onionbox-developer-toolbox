@@ -5,6 +5,7 @@ namespace OnionWordpressDeveloperToolbox\Controllers\Command;
 use \WP_CLI;
 use OnionWordpressDeveloperToolbox\Controllers\AbstractController;
 use OnionWordpressDeveloperToolbox\Exceptions\CliException;
+use OnionWordpressDeveloperToolbox\Services\DatabaseService;
 use OnionWordpressDeveloperToolbox\Services\HttpService;
 
 abstract class AbstractCommandController extends AbstractController
@@ -20,8 +21,10 @@ abstract class AbstractCommandController extends AbstractController
     protected const OUTPUT_AS_LOG         = 'log';
     protected const OUTPUT_AS_WARNING     = 'warning';
     protected const OUTPUT_AS_ERROR       = 'error';
+    protected const OUTPUT_AS_NOTICE      = 'notice';
     protected const IS_FATAL              = true;
 
+    protected ?DatabaseService $database_service;
     protected ?HttpService $http_service;
 
     protected bool $has_run            = false;
@@ -33,11 +36,13 @@ abstract class AbstractCommandController extends AbstractController
     ];
     protected array $json_output = [
         'command' => [],
-        'log' => [],
-        'stats' => [
-            'good' => 0,
+        'i18n'    => [],
+        'log'     => [],
+        'stats'   => [
+            'good'    => 0,
             'warning' => 0,
-            'bad' => 0,
+            'bad'     => 0,
+            'notice'  => 0,
         ],
     ];
 
@@ -49,12 +54,13 @@ abstract class AbstractCommandController extends AbstractController
      */
     public function __construct($pluginName, $version)
     {
+        parent::__construct($pluginName, $version);
         if (! $this::COMMAND_NAME) {
             throw new CliException('Missing COMMAND_NAME class constant');
         }
-        $this->http_service = new HttpService;
-        parent::__construct($pluginName, $version);
 
+        $this->database_service = new DatabaseService;
+        $this->http_service     = new HttpService;
         $this->environment_name = $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? 'unknown';
 
         $this->json_output['command'] = [
@@ -63,6 +69,8 @@ abstract class AbstractCommandController extends AbstractController
             'version' => $version,
             'run_at'  => time(),
         ];
+
+        $this->json_output['i18n'] = $this->database_service->fetch_i18n_info();
     }
 
     public function __invoke(array $args, array $flags): void
@@ -191,6 +199,7 @@ abstract class AbstractCommandController extends AbstractController
         switch ($this->flags['format'] ?? self::OUTPUT_FORMAT_DEFAULT) {
             case self::OUTPUT_FORMAT_STDOUT: {
                     switch ($log_as) {
+                        case self::OUTPUT_AS_NOTICE:
                         case self::OUTPUT_AS_LOG: {
                                 WP_CLI::log($message);
                                 break;
