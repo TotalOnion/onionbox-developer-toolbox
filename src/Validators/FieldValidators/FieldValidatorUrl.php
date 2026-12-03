@@ -11,7 +11,7 @@ class FieldValidatorUrl extends FieldValidatorAbstract {
     public function validate( mixed $value, array $flags = [] ):bool {
         if (
             gettype( $value ) !== 'string'
-            || ! HttpService::is_target_url_valid( $value )
+            || ! HttpService::is_target_url_valid( HttpService::international_url_sanitize( $value ) )
         ) {
             throw new FieldValidatorException(
                 sprintf(

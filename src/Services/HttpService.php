@@ -40,7 +40,7 @@ class HttpService {
         $this->base_url = $base_url;
     }
 
-    public function enforce_https( string $url ): string
+    public static function enforce_https( string $url ): string
     {
         return str_replace('http://', 'https://', $url);
     }
@@ -142,7 +142,7 @@ class HttpService {
      * @param string $url
      * @return string $sanitized_url
      */
-    public function international_url_sanitize( string $url ): string {
+    public static function international_url_sanitize( string $url ): string {
         $path_parts = parse_url( $url );
         if ( ! $path_parts ) {
             throw new WpHttpException(
@@ -154,7 +154,7 @@ class HttpService {
         }
         $path_parts['path'] = preg_replace_callback('/[^\x20-\x7f]/', fn($match) => urlencode($match[0]), $path_parts['path']);
 
-        return $this->enforce_https( sprintf(
+        return self::enforce_https( sprintf(
             '%s://%s%s',
             $path_parts['scheme'],
             $path_parts['host'],
