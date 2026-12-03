@@ -1,8 +1,8 @@
 <?php return array(
     'root' => array(
         'name' => 'totalonion/onionbox-developer-toolbox',
-        'pretty_version' => '1.1.8',
-        'version' => '1.1.8.0',
+        'pretty_version' => '1.2.1',
+        'version' => '1.2.1.0',
         'reference' => null,
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
@@ -128,8 +128,8 @@
             'dev_requirement' => false,
         ),
         'totalonion/onionbox-developer-toolbox' => array(
-            'pretty_version' => '1.1.8',
-            'version' => '1.1.8.0',
+            'pretty_version' => '1.2.1',
+            'version' => '1.2.1.0',
             'reference' => null,
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',

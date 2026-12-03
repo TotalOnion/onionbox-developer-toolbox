@@ -214,10 +214,38 @@ class HttpService {
 	 *                        A WP_Error instance upon error. See WP_Http::response() for details.
      */
     public function get( string $url, string|array $options = [] ): array|WP_Error {
-        return $this->request->get(
-            $this->enforce_https( $url ),
-            $this->hydrate_request_options( $options )
-        );
+        $url     = $this->enforce_https( $url );
+        $options = $this->hydrate_request_options( $options );
+
+        // relax SSL verification for local hosts.
+        if ( ! array_key_exists( 'sslverify', $options ) && $this->is_local_host_url( $url ) ) {
+            $options['sslverify'] = false;
+        }
+
+        return $this->request->get( $url, $options );
+    }
+
+    private function is_local_host_url( string $url ): bool {
+        $parts = parse_url( $url );
+        $host = strtolower( $parts['host'] ?? '' );
+
+        if ( ! $host ) {
+            return false;
+        }
+
+        if ( in_array( $host, [ 'localhost', '127.0.0.1' ], true ) ) {
+            return true;
+        }
+
+        if ( preg_match( '/(^|\.)test$/', $host ) ) {
+            return true;
+        }
+
+        if ( in_array( strtolower( (string) ( $_ENV['PANTHEON_ENVIRONMENT'] ?? '' ) ), [ 'local', 'lando' ], true ) ) {
+            return true;
+        }
+
+        return false;
     }
 
     /**

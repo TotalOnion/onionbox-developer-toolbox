@@ -11,6 +11,16 @@ CLI toolbox for WP devs
 5. Push those changes to the repo
 6. Publish a tagged release that matches the new version number
 
+## Running the tests
+
+The unit tests live in `tests/Unit` and need PHPUnit 10 or later, but not WordPress. From the plugin folder:
+
+```
+phpunit
+```
+
+If PHPUnit is not installed globally, point at any copy, e.g. `php /path/to/vendor/bin/phpunit`. They cover the page audit validators, the validator factory, the page snapshot model and the URL helper, one test class per class under `src`. The commands, and services that call WordPress, are not covered.
+
 ## Local config file format
 
 The tool will, by default, look for a `.onionbox-config.json` file by traversing up the directory tree. Typically this should be stored in the project root folder.
@@ -146,6 +156,82 @@ https://github.com/schemaorg/schemaorg/blob/main/data/releases/30.0/schemaorg-cu
   [--follow-links]
     Follow things like image links to see if they are resolving correctly
 ```
+
+### Page audit
+
+Audits common on-page SEO items. Each page is fetched once, parsed once, and every selected check runs against it, so adding checks does not add requests (except `images`).
+
+With no target flags every published post of every public post type is checked, except noindex posts and posts in WPML hidden languages. Like `ldjson`, only one of `--target-path`, `--target-post-types` and `--target-ids` is used, in that order.
+
+**Which checks run:** by default every check except `images`. `--checks=headings,canonical` runs only those, `--checks=all` adds `images`, and `--skip-checks=duplicates` removes some from whatever would otherwise run. An unknown check name is an error.
+
+| Check | What it flags |
+|---|---|
+| `headings` | No `<h1>` in `<main>`, the only `<h1>` outside `<main>`, skipped levels (`h2` to `h4`), empty headings (bad). More than one `<h1>`, first heading not the `<h1>`, hidden headings, duplicate headings, `<h1>` over `--max-h1-length`, no `<main>` element (warning). Headings in header, nav, footer and aside are not checked. |
+| `canonical` | Missing, multiple, empty or relative canonical (bad). Not in `<head>`, on another domain, or pointing at a different page (warning). |
+| `hreflang` | Missing tags, invalid codes or URLs, duplicates, no self-reference, an expected market missing or pointing at the wrong URL, a hidden/suppressed market listed (bad). No `x-default` (warning). Expected markets are the post's WPML translations, minus hidden/suppressed markets and `--hreflang-ignore-languages`. |
+| `market-selector` | No selector, a visible market missing, a hidden/suppressed market listed, empty links (bad). A market linking to a different page than its translation (warning). Links are not requested. |
+| `meta` | Missing or empty `<title>` or meta description (bad). Duplicate tags, or lengths outside the min/max flags (warning). |
+| `opengraph` | Missing `og:title`, `og:type`, `og:image` or `og:url`, empty tags, relative `og:image` (bad). Missing `og:description`, `og:site_name`, `og:locale`, `og:url` not matching the canonical, `og:locale` not matching the page language (warning). |
+| `twitter` | Missing or invalid `twitter:card`, empty tags, relative image (bad). Title, description or image missing with no `og:` fallback (warning). |
+| `robots` | A `noindex` the CMS did not ask for, or a missing one it did (bad). `nofollow` (warning). Reads meta robots, googlebot and `X-Robots-Tag`. |
+| `htmllang` | Missing `<html lang>`, or one in a different language to the page (bad). A different region (warning). |
+| `duplicates` | The same title or meta description on several pages of one language (warning). Needs the whole run. |
+| `timing` | The HTML taking longer than `--timing-warn` seconds (warning) or `--timing-bad` seconds (bad) to fetch. This is server response time, not browser DOM load, and is noisy against local sites and cold caches. |
+| `images` | `src`, `srcset`, lazy-load `data-src`/`data-srcset`, `og:image` and `twitter:image` on this site's domain that do not give a 200 (bad), or that redirect (warning). One request per distinct image. |
+
+Every page is also checked for its HTTP response: an error, non-200, non-HTML response, or a redirect (a warning if a Redirection rule explains it, bad if not, plus a warning for chains over one hop). A page that does not give a usable 200 is not checked further.
+
+The JSON output matches `sitemap`: `stats`, a `summary` of counts per category, and an `issues` list of `severity`, `category`, `url` and `message`. Categories are prefixed with the check, e.g. `canonical_missing`.
+
+```
+  wp onionbox page-audit
+
+  [--target-post-types=<post-type>...]
+    Test all of a post type. Pass in a csv to do multiple
+
+  [--target-path=<path>]
+    Test a specific path or full URL
+
+  [--target-ids=<ids>...]
+    Test a specific post ID. Pass in a csv for multiple.
+
+  [--exclude-suppressed-markets]
+    Skip markets hidden with SEOPress Helper
+
+  [--checks=<checks>]
+    Csv of checks to run, or "all". Defaults to every check except images
+
+  [--skip-checks=<checks>]
+    Csv of checks to leave out
+
+  [--fail-on=<none|bad|warning>]
+    Exit with code 1 if a finding of this severity or worse is found. Defaults to none, so the audit does not block a pipeline unless asked to
+
+  [--max-h1-length=<characters>]
+    Defaults to 70
+
+  [--title-length-min=<characters>] [--title-length-max=<characters>]
+    Defaults to 30 and 60
+
+  [--description-length-min=<characters>] [--description-length-max=<characters>]
+    Defaults to 70 and 160
+
+  [--hreflang-ignore-languages=<codes>]
+    Csv of WPML language codes deliberately left out of the hreflang tags
+
+  [--market-selector=<xpath>]
+    XPath selecting the market selector's links. Pass "none" if the site has no selector
+
+  [--timing-warn=<seconds>] [--timing-bad=<seconds>]
+    Defaults to 1 and 3
+```
+
+Pipeline example:
+```
+wp onionbox page-audit --format=json --checks=headings,canonical,hreflang --fail-on=bad
+```
+
 ### Sitemap audit
 
 Checks that `sitemaps.xml` and every sub-sitemap are valid, and that every URL in them gives a 200.

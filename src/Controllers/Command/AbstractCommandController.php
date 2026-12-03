@@ -61,7 +61,7 @@ abstract class AbstractCommandController extends AbstractController
 
         $this->database_service = new DatabaseService;
         $this->http_service     = new HttpService;
-        $this->environment_name = $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? 'unknown';
+        $this->environment_name = $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? (wp_parse_url(home_url(), PHP_URL_HOST) ?: 'unknown');
 
         $this->json_output['command'] = [
             'name'    => $this::COMMAND_NAME,
@@ -113,10 +113,13 @@ abstract class AbstractCommandController extends AbstractController
 
     protected function import_local_config_settings(): void
     {
-        if (array_key_exists('flags', $this->local_config['tools'][$this::COMMAND_NAME])) {
-            $this->flags = array_merge($this->flags, $this->local_config['tools'][$this::COMMAND_NAME]['flags']);
-            $this->output(self::OUTPUT_AS_LOG, sprintf('Found local config %s and imported settings.', $this::LOCAL_CONFIG_FILENAME));
+        $command_config = $this->local_config['tools'][$this::COMMAND_NAME] ?? null;
+        if (! is_array($command_config) || ! is_array($command_config['flags'] ?? null)) {
+            return;
         }
+
+        $this->flags = array_merge($this->flags, $command_config['flags']);
+        $this->output(self::OUTPUT_AS_LOG, sprintf('Found local config %s and imported settings.', $this::LOCAL_CONFIG_FILENAME));
     }
 
     /**
@@ -236,8 +239,8 @@ abstract class AbstractCommandController extends AbstractController
     private function send_report(): void
     {
         if (
-            (! $this->local_config['reporting_url'] ?? false)
-            || in_array($this->json_output['command']['env'], ['lando', 'local'])
+            empty($this->local_config['reporting_url'])
+            || $this->is_local_reporting_environment((string) $this->json_output['command']['env'])
         ) {
             return;
         }
@@ -254,5 +257,23 @@ abstract class AbstractCommandController extends AbstractController
             'http_code' => (int) wp_remote_retrieve_response_code($response),
             'body' => wp_remote_retrieve_body($response)
         ];
+    }
+
+    /**
+     * Detect local environments where reporting should be suppressed.
+     */
+    private function is_local_reporting_environment( string $env ): bool {
+        $env = strtolower( trim( $env ) );
+
+        if ( in_array( $env, [ 'lando', 'local' ], true ) ) {
+            return true;
+        }
+
+        // Valet-style hosts (e.g. somedomain.test)
+        if ( preg_match( '/(^|\.)test(?::\d+)?$/', $env ) ) {
+            return true;
+        }
+
+        return false;
     }
 }
