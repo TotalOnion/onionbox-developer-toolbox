@@ -2,8 +2,8 @@
 
 namespace OnionWordpressDeveloperToolbox;
 
-use OnionWordpressDeveloperToolbox\Controllers\Command\HeadingHierarchyCommand;
 use OnionWordpressDeveloperToolbox\Controllers\Command\LdJsonCommand;
+use OnionWordpressDeveloperToolbox\Controllers\Command\PageAuditCommand;
 use OnionWordpressDeveloperToolbox\Controllers\Command\RedirectionAuditCommand;
 use OnionWordpressDeveloperToolbox\Controllers\Command\SitemapCommand;
 use OnionWordpressDeveloperToolbox\Core;
@@ -99,7 +99,7 @@ class OnionWordpressDeveloperToolbox {
             $this->loader->addAction( 'cli_init', new LdJsonCommand( $this->pluginName, $this->version ), 'register' );
             $this->loader->addAction( 'cli_init', new RedirectionAuditCommand( $this->pluginName, $this->version ), 'register' );
             $this->loader->addAction( 'cli_init', new SitemapCommand( $this->pluginName, $this->version ), 'register' );
-            $this->loader->addAction( 'cli_init', new HeadingHierarchyCommand( $this->pluginName, $this->version ), 'register' );
+            $this->loader->addAction( 'cli_init', new PageAuditCommand( $this->pluginName, $this->version ), 'register' );
         }
     }
 

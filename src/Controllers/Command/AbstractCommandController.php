@@ -55,7 +55,7 @@ abstract class AbstractCommandController extends AbstractController
 
         $this->json_output['command'] = [
             'name'    => $this::COMMAND_NAME,
-            'env'     => $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? 'Unknown',
+            'env'     => $_ENV['PANTHEON_ENVIRONMENT'] ?? $_ENV['HTTP_HOST'] ?? $_SERVER['HTTP_HOST'] ?? ( wp_parse_url( home_url(), PHP_URL_HOST ) ?: 'Unknown' ),
             'version' => $version,
             'run_at'  => time(),
         ];
