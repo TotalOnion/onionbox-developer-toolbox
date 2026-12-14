@@ -12,8 +12,8 @@ class LdJsonOrganizationValidator extends AbstractLdJsonValidator {
         'url'                => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_URL ] ],
     ];
     protected const OPTIONAL_FIELDS = [
-        'contactPoint' => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_ARRAY, 'array_element_type' => [ FieldValidatorFactory::FIELD_TYPE_SCHEMA, 'schema' => 'ContactPoint' ] ] ],
+        'contactPoint' => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_ARRAY, 'array_element_type' => [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_SCHEMA, 'schema' => 'ContactPoint' ] ] ],
         'logo'         => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_URL ] ],
-        'sameAs'       => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_ARRAY, 'array_element_type' => [ FieldValidatorFactory::FIELD_TYPE_URL ] ] ],
+        'sameAs'       => [ [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_ARRAY, 'array_element_type' => [ 'field_type' => FieldValidatorFactory::FIELD_TYPE_URL ] ] ],
     ];
 }

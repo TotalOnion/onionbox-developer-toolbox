@@ -98,6 +98,7 @@ class HttpService {
         }
 
         if ( ! $this->has_scanned_for_suppressed_markets ) {
+            /** @disregard P1011 ONION_SEOPRESS_HELPER_NAME is provided at runtime. */
             $suppressed_markets = get_option( ONION_SEOPRESS_HELPER_NAME . '_suppressed_markets' );
             $this->has_scanned_for_suppressed_markets = true;
             if ( !is_array( $suppressed_markets ) || empty( $suppressed_markets ) ) {
