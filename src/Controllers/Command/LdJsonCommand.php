@@ -2,8 +2,6 @@
 
 namespace OnionWordpressDeveloperToolbox\Controllers\Command;
 
-use ML\JsonLD\Exception\JsonLdException;
-use ML\JsonLD\JsonLD;
 use OnionWordpressDeveloperToolbox\Exceptions\WpDatabaseException;
 use OnionWordpressDeveloperToolbox\Exceptions\LdJsonException;
 use OnionWordpressDeveloperToolbox\Exceptions\WpHttpException;
@@ -183,38 +181,28 @@ class LdJsonCommand extends AbstractCommandController
 
         foreach ( $snippets as $snippet ) {
             try {
-                $ld_json = $this->ld_json_string_to_array( $snippet );
-                $ld_json['@id'] = array_key_exists( '@id', $ld_json ) ? $ld_json['@id'] : 'fake-id-' . bin2hex( random_bytes(8) );
-                // Merge any snippets with identical @id values
-                if ( $ld_json_snippets[ $ld_json['@id'] ] ?? false ) {
-                    $ld_json_snippets[ $ld_json['@id'] ] = array_replace_recursive(
-                        $ld_json_snippets[ $ld_json['@id'] ],
-                        $ld_json
-                    );
-                } else {
-                    $ld_json_snippets[ $ld_json['@id'] ] = $ld_json;
+                $ld_json_arrays = $this->ld_json_string_to_arrays( $snippet );
+                foreach ( $ld_json_arrays as $ld_json ) {
+                    $ld_json['@id'] = array_key_exists( '@id', $ld_json ) ? $ld_json['@id'] : 'fake-id-' . bin2hex( random_bytes(8) );
+                    // Merge any snippets with identical @id values
+                    if ( $ld_json_snippets[ $ld_json['@id'] ] ?? false ) {
+                        $ld_json_snippets[ $ld_json['@id'] ] = array_replace_recursive(
+                            $ld_json_snippets[ $ld_json['@id'] ],
+                            $ld_json
+                        );
+                    } else {
+                        $ld_json_snippets[ $ld_json['@id'] ] = $ld_json;
+                    }
                 }
             } catch ( LdJsonException $e ) {
                 $this->log( $post, self::LOG_AS_BAD, $e->getMessage() );
             }
         }
 
-        if ( count( $snippets ) !== count( $ld_json_snippets ) ) {
+        if ( count( $snippets ) < count( $ld_json_snippets ) ) {
             $this->log( $post, self::LOG_AS_INFO, sprintf( 'Used @id to merge down to %d', count( $ld_json_snippets ) ) );
-        }
-
-        // Convert the arrays to objects to test format - we don't then use the objects
-        foreach ( $ld_json_snippets  as $snippet ) {
-            try {
-                $snippet = JsonLD::getDocument( json_encode( $snippet ) );
-            } catch ( JsonLdException $e ) {
-                $this->log(
-                    $post,
-                    self::LOG_AS_BAD,
-                    sprintf( 'Failed to parse ld+json into a JsonLD object, error "%s"', $e->getMessage() )
-                );
-                continue;
-            }
+        } elseif ( count( $snippets ) > count( $ld_json_snippets ) ) {
+            $this->log( $post, self::LOG_AS_INFO, sprintf( 'Found @graph style object, split them out to separate objects. We now have %d.', count( $ld_json_snippets ) ) );
         }
 
         $total_error_count = 0;
@@ -246,7 +234,10 @@ class LdJsonCommand extends AbstractCommandController
         }
     }
 
-    private function ld_json_string_to_array( string $ld_json_string ): array {
+    /**
+     * Return an array of ld+json objects
+     */
+    private function ld_json_string_to_arrays( string $ld_json_string ): array {
         $ld_json = json_decode( $ld_json_string, true );
         if ( json_last_error() !== JSON_ERROR_NONE ) {
             throw new LdJsonException(
@@ -254,7 +245,12 @@ class LdJsonCommand extends AbstractCommandController
             );
         }
 
-        return $ld_json ? $this->remove_empty_array_values_recursively( $ld_json ) : [];
+        $ld_json = $ld_json ? $this->remove_empty_array_values_recursively( $ld_json ) : [];
+        if ( array_key_exists( '@graph', $ld_json) ) {
+            return $ld_json['@graph'];
+        } else {
+            return [$ld_json];
+        }
     }
 
     private function remove_empty_array_values_recursively( array $array ): array {

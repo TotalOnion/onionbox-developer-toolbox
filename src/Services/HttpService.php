@@ -154,6 +154,18 @@ class HttpService {
         }
         $path_parts['path'] = preg_replace_callback('/[^\x20-\x7f]/', fn($match) => urlencode($match[0]), $path_parts['path']);
 
+        if (
+            ! array_key_exists('scheme', $path_parts)
+            || ! array_key_exists('host', $path_parts)
+        ) {
+            throw new WpHttpException(
+                sprintf(
+                    'Failed to parse the path_parts for $url "%s".',
+                    $url,
+                )
+            );
+        }
+
         return self::enforce_https( sprintf(
             '%s://%s%s',
             $path_parts['scheme'],

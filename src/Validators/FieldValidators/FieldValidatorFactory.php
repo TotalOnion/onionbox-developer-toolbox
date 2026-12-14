@@ -9,6 +9,7 @@ class FieldValidatorFactory {
     private const VALIDATOR_BASE_CLASSNAME = 'OnionWordpressDeveloperToolbox\Validators\FieldValidators\FieldValidator';
 
     public const FIELD_TYPE_ARRAY        = 'Array';
+    public const FIELD_TYPE_DATE         = 'Date';
     public const FIELD_TYPE_INT          = 'Int';
     public const FIELD_TYPE_SCHEMA       = 'Schema';
     public const FIELD_TYPE_STRING       = 'String';
@@ -17,6 +18,7 @@ class FieldValidatorFactory {
     public const FIELD_TYPE_URL          = 'Url';
     public const VALID_FIELD_TYPES  = [
         self::FIELD_TYPE_ARRAY,
+        self::FIELD_TYPE_DATE,
         self::FIELD_TYPE_INT,
         self::FIELD_TYPE_SCHEMA,
         self::FIELD_TYPE_STRING_FLOAT,
